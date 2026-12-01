@@ -424,6 +424,7 @@ thead th .arr{color:inherit}
       <button data-t="gatilhos">Gatilhos</button>
       <button data-t="setores">Setores</button>
       <button data-t="oport">Oportunidades</button>
+      <button data-t="prodx">Disponível x Contratado</button>
       <button data-t="analitico">Analítico</button>
       <button data-t="acessos" id="tabAcessos" class="hidden">Acessos</button>
     </nav>
@@ -484,13 +485,14 @@ const FAIXAS = [0.20, 0.25, 0.35];
 const PROD = [{ k:"car", nome:"Cartão de crédito" }, { k:"bol", nome:"Boleto" }, { k:"pay", nome:"C6 Pay" }, { k:"lim", nome:"Limite da conta" }];
 const libOk = r => !S.prodLib ? true : S.prodLib === "pix" ? r.pixPend : S.prodLib === "nenhum" ? r.lib && r.nProd === 0 : r.prod[S.prodLib];
 const COLS_TXT = ["DATA_BASE","CD_CPF_CNPJ","NOME_CLIENTE","NOME_DO_MASTER","TELEFONE","TELEFONE_APP","BASE_ORIGEM","STATUS_ABERTURA_CC","STATUS_CONTA","STATUS_LEAD",
-  "DT_CONTA_CRIADA","DT_PRIMEIRO_ACESSO_CONTA","DT_CADASTRO_CHAVEPIX","TIPO_CHAVEPIX","SAFRA","JANELA_FIM","DT_G_PIX","DT_G_BOLETO","DT_G_CARTAO","DT_G_C6PAY","DT_ATIVA_C6","SETOR","CNAE_FISCAL","NM_CNAE","TELEFONE_ATENDIMENTO","FONTE_TELEFONE"];
+  "DT_CONTA_CRIADA","DT_PRIMEIRO_ACESSO_CONTA","DT_CADASTRO_CHAVEPIX","TIPO_CHAVEPIX","SAFRA","JANELA_FIM","DT_G_PIX","DT_G_BOLETO","DT_G_CARTAO","DT_G_C6PAY","DT_ATIVA_C6","SETOR","CNAE_FISCAL","NM_CNAE","TELEFONE_ATENDIMENTO","FONTE_TELEFONE","PRODUTO_INTERESSE"];
 const COLS_NUM = ["FL_PRIMEIRO_ACESSO","FL_ATIVA","CADASTRO_CHAVEPIXFORTE","FL_CASH_IN_MAIOR_0","FL_CASH_IN_MAIOR_1000","VL_CASH_IN","FL_EMISSAO_BOLETO_MAIOR_0","FL_EMISSAO_BOLETO_MAIOR_1000",
   "VL_EMISSAO_BOLETO","FL_SOLICITACAO_C6PAY","FL_ENTREGA_C6PAY","TPV_C6PAY_M0","TPV_C6PAY_M1","CARTAO_ATIVO","FL_CARTAO_MAIOR_1000","SPENDING_CREDITO_M0","SPENDING_CREDITO_M1",
-  "FL_ELEGIBILIDADE_BOLETO","ELEGIBILIDADE_C6PAY","LIMITE_CARTAO","LIMITE_CONTA"];
+  "FL_ELEGIBILIDADE_BOLETO","ELEGIBILIDADE_C6PAY","LIMITE_CARTAO","LIMITE_CONTA",
+  "INSTAL_C6PAY","TEM_VENDA_TAB","INT_PIX","INT_BOLETO","INT_MAQ","INT_CARTAO","INT_LIMITE","INT_EMPRESTIMO","INT_INVEST"];
 const DATE_COLS = new Set(["DATA_BASE","DT_CONTA_CRIADA","DT_PRIMEIRO_ACESSO_CONTA","DT_CADASTRO_CHAVEPIX","JANELA_FIM","DT_G_PIX","DT_G_BOLETO","DT_G_CARTAO","DT_G_C6PAY","DT_ATIVA_C6"]);
 const EVO_COLS = ["DATA_BASE","SAFRA","CONTAS","ATIVAS_C6","ATIVAS_GATILHO","G_PIX","G_BOLETO","G_CARTAO","G_C6PAY"];
-const S = { prodLib:"", rows:null, evo:[], meta:null, loadedAsset:null, safras:[], safra:"", setor:"", janela:"", tab:"geral", oport:"ativ", setorSel:"", busca:"", sortK:"DT_CONTA_CRIADA", sortD:-1, dataBase:"" };
+const S = { pxSel:"car", prodLib:"", rows:null, evo:[], meta:null, loadedAsset:null, safras:[], safra:"", setor:"", janela:"", tab:"geral", oport:"ativ", setorSel:"", busca:"", sortK:"DT_CONTA_CRIADA", sortD:-1, dataBase:"" };
 
 /* ================= LEITURA ================= */
 const normKey = k => String(k).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\u00a0/g, " ").trim().toUpperCase().replace(/\s+/g, "_");
@@ -633,6 +635,7 @@ function refresh(){
   else if (S.tab === "gatilhos") v.innerHTML = viewGatilhos(l);
   else if (S.tab === "setores"){ v.innerHTML = viewSetores(l); bindSetores(); }
   else if (S.tab === "oport"){ v.innerHTML = viewOport(l); bindOport(); }
+  else if (S.tab === "prodx"){ v.innerHTML = viewProdx(l); bindProdx(); }
   else { v.innerHTML = viewAnalitico(filtrados()); bindAnalitico(); }
 }
 /* ---------- visao geral: uma linha por safra ---------- */
@@ -755,8 +758,76 @@ function bindOport(){
       o["Gatilhos que já bateu"] = gatTxt(r); o["Gatilhos que faltam"] = faltaTxt(r); o["Janela até"] = fD(r.fim); o["Dias restantes"] = r.diasJan; return o; });
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(out), "Oportunidade"); XLSX.writeFile(wb, "Ativacao_" + sel.o.k + "_" + S.dataBase + ".xlsx"); };
 }
+
+/* ---------- produto disponivel x contratado x interesse na venda ----------
+   disponivel = liberacao da Visao Cliente (mesma regra de "Produtos liberados"; PIX = toda conta liberada)
+   contratado = PIX: chave cadastrada · Boleto: emitiu boleto · C6 Pay: solicitou ou instalou · Cartao: cartao ativo
+   interesse  = campo "Produto de interesse" da venda de abertura no CRM (colunas INT_* da query) */
+const PX = [
+  { k:"pix", nome:"PIX", disp:r => r.lib, contr:r => !!r.DT_CADASTRO_CHAVEPIX || r.CADASTRO_CHAVEPIXFORTE === 1, int:"INT_PIX" },
+  { k:"bol", nome:"Boleto", disp:r => r.prod.bol, contr:r => r.FL_EMISSAO_BOLETO_MAIOR_0 === 1, int:"INT_BOLETO" },
+  { k:"pay", nome:"Maquininha (C6 Pay)", disp:r => r.prod.pay, contr:r => r.FL_SOLICITACAO_C6PAY === 1 || r.INSTAL_C6PAY === 1, int:"INT_MAQ" },
+  { k:"car", nome:"Cartão de crédito", disp:r => r.prod.car, contr:r => r.CARTAO_ATIVO === 1, int:"INT_CARTAO" },
+  { k:"lim", nome:"Limite de crédito", disp:r => r.prod.lim, contr:null, int:"INT_LIMITE" },
+  { k:"emp", nome:"Empréstimo", disp:null, contr:null, int:"INT_EMPRESTIMO" },
+  { k:"inv", nome:"Investimentos", disp:null, contr:null, int:"INT_INVEST" }];
+function pxConta(p, l){
+  const V = l.filter(r => r.TEM_VENDA_TAB === 1), it = r => r[p.int] === 1;
+  const o = { p, n:l.length, nv:V.length };
+  o.disp = p.disp ? l.filter(p.disp).length : null;
+  o.contr = p.contr ? l.filter(r => p.contr(r)).length : null;
+  o.int = V.filter(it).length;
+  o.contrV = p.contr ? V.filter(r => p.contr(r)).length : null;
+  o.contrInt = p.contr ? V.filter(r => p.contr(r) && it(r)).length : null;
+  o.opL = p.disp ? V.filter(r => it(r) && p.disp(r) && !(p.contr && p.contr(r))) : V.filter(it);
+  o.semDisp = p.disp ? V.filter(r => it(r) && !p.disp(r)).length : null;
+  return o;
+}
+function viewProdx(l){
+  if (!S.rows.some(r => r.TEM_VENDA_TAB != null))
+    return '<div class="card"><h2>Disponível x Contratado</h2><div class="warnbox" style="margin:0">A base carregada ainda não tem o produto de interesse da venda. Rode a versão nova da query C6_CXPJ_ATIVACAO_PAINEL (colunas TEM_VENDA_TAB e INT_*) e suba o arquivo de novo.</div></div>';
+  const res = PX.map(p => pxConta(p, l)); S._px = res;
+  const sel = res.find(x => x.p.k === S.pxSel) || res[0];
+  const nv = res[0].nv, n = l.length;
+  const nInt = l.filter(r => r.TEM_VENDA_TAB === 1).reduce((s, r) => s + PX.filter(p => r[p.int] === 1).length, 0);
+  const d = (v, t) => v == null ? '<span style="color:var(--muted)">–</span>' : fInt(v) + (t != null ? '<br><span class="hint" style="margin:0">' + fPct(t) + '</span>' : '');
+  const kp = '<div style="display:flex;gap:28px;flex-wrap:wrap;margin:6px 0 14px">'
+    + '<div><div class="hint" style="margin:0">Contas liberadas</div><div style="font:700 26px/1.1 var(--f-num)">' + fInt(n) + '</div></div>'
+    + '<div><div class="hint" style="margin:0">Com venda tabulada no CRM</div><div style="font:700 26px/1.1 var(--f-num)">' + fInt(nv) + ' <span style="font-size:15px">(' + fPct(div(nv, n)) + ')</span></div></div>'
+    + '<div><div class="hint" style="margin:0">Produtos de interesse por venda</div><div style="font:700 26px/1.1 var(--f-num)">' + fDec(div(nInt, nv), 1) + '</div></div></div>';
+  const tab = '<div class="tscroll"><table class="x"><thead><tr><th>Produto</th><th class="num">Disponível<br>% das contas</th><th class="num">Contratado<br>% dos disponíveis</th>'
+    + '<th class="num">Interesse na venda<br>% das vendas</th><th class="num">Contratou e tinha interesse<br>% dos que contrataram</th><th class="num">Interesse, disponível<br>e não contratou</th><th class="num">Interesse sem<br>produto disponível</th><th></th></tr></thead><tbody>'
+    + res.map(x => '<tr' + (x === sel ? ' class="tot"' : '') + '><td class="name">' + esc(x.p.nome) + '</td>'
+      + '<td class="num">' + d(x.disp, x.disp == null ? null : div(x.disp, x.n)) + '</td>'
+      + '<td class="num">' + d(x.contr, x.contr == null ? null : div(x.contr, x.disp)) + '</td>'
+      + '<td class="num">' + d(x.int, div(x.int, x.nv)) + '</td>'
+      + '<td class="num">' + d(x.contrInt, x.contrInt == null ? null : div(x.contrInt, x.contrV)) + '</td>'
+      + '<td class="num"><b>' + fInt(x.opL.length) + '</b></td>'
+      + '<td class="num">' + d(x.semDisp) + '</td>'
+      + '<td><button class="btn ghost" data-px="' + x.p.k + '" style="padding:3px 10px;font-size:12px">Ver lista</button></td></tr>').join("")
+    + '</tbody></table></div>'
+    + '<p class="legend2" style="margin:8px 0 0">Disponível = produto liberado na Visão Cliente (PIX: toda conta liberada; Boleto e C6 Pay: elegibilidade; Cartão: limite de cartão; Limite de crédito: limite da conta). '
+    + 'Contratado = PIX com chave cadastrada · Boleto emitido · C6 Pay solicitado ou instalado · Cartão ativo. Limite de crédito, Empréstimo e Investimentos não têm contratação na Visão Cliente. '
+    + 'Interesse = "Produto de interesse" registrado na venda de abertura (CRM), por isso os % de interesse e de "contratou e tinha interesse" consideram só as contas com venda tabulada. '
+    + '"Interesse, disponível e não contratou" é a lista de oportunidade para a ativação.</p>';
+  const C = [["Safra", r => fSafra(r.safra)], ["CNPJ", r => r.CD_CPF_CNPJ], ["Cliente", r => r.NOME_CLIENTE], ["Telefone atendimento", r => r.TELEFONE_ATENDIMENTO], ["Telefone C6", r => r.TELEFONE_APP || r.TELEFONE],
+    ["Produto de interesse (venda)", r => r.PRODUTO_INTERESSE], ["Produtos liberados", r => r.prodTxt], ["Setor", r => r.SETOR], ["Abertura", r => fD(r.DT_CONTA_CRIADA)]];
+  const linhas = sel.opL.slice().sort((a, b) => (b.DT_CONTA_CRIADA || "").localeCompare(a.DT_CONTA_CRIADA || ""));
+  const lista = '<div class="tscroll tall"><table class="x"><thead><tr>' + C.map(c => '<th>' + c[0] + '</th>').join("") + '</tr></thead><tbody>'
+    + linhas.slice(0, 3000).map(r => '<tr>' + C.map((c, i) => '<td class="' + (i === 2 ? "name" : "") + '">' + fCel(c[1](r)) + '</td>').join("") + '</tr>').join("") + '</tbody></table></div>';
+  const tit = sel.p.disp ? 'interesse na venda, produto disponível e ainda não contratado' : 'interesse na venda (produto fora da Visão Cliente)';
+  return '<div class="card"><h2>Produto disponível x contratado x interesse na venda</h2>' + kp + tab + '</div>'
+    + '<div class="card"><div class="bar-head"><h2 style="margin:0">' + esc(sel.p.nome) + ' · ' + tit + ' · ' + fInt(linhas.length) + ' contas</h2><button class="btn ghost" id="btnPxXlsx">Baixar lista em Excel</button></div>' + lista + '</div>';
+}
+function bindProdx(){
+  document.querySelectorAll("#view [data-px]").forEach(b => b.onclick = () => { S.pxSel = b.dataset.px; refresh(); });
+  const bx = $("#btnPxXlsx"); if (bx) bx.onclick = () => { const sel = (S._px || []).find(x => x.p.k === S.pxSel) || S._px[0];
+    const out = sel.opL.map(r => ({ Safra:fSafra(r.safra), CNPJ:r.CD_CPF_CNPJ, Cliente:r.NOME_CLIENTE, "Sócio master":r.NOME_DO_MASTER, "Telefone atendimento":r.TELEFONE_ATENDIMENTO, "Fonte do telefone":fonteTxt(r.FONTE_TELEFONE), "Telefone C6":r.TELEFONE, "Telefone app":r.TELEFONE_APP,
+      "Produto de interesse (venda)":r.PRODUTO_INTERESSE, "Produtos liberados":r.prodTxt, Setor:r.SETOR, CNAE:r.CNAE_FISCAL, "Descrição CNAE":r.NM_CNAE, Abertura:fD(r.DT_CONTA_CRIADA) }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(out), "Oportunidade"); XLSX.writeFile(wb, "Ativacao_interesse_" + sel.p.k + "_" + S.dataBase + ".xlsx"); };
+}
 /* ---------- analitico ---------- */
-const ACOLS = [["safra","Safra"],["NOME_CLIENTE","Cliente"],["CD_CPF_CNPJ","CNPJ"],["TELEFONE_ATENDIMENTO","Telefone atendimento"],["FONTE_TELEFONE","Fonte do telefone"],["telC6","Telefone C6"],["prodTxt","Produtos liberados"],["SETOR","Setor"],["DT_CONTA_CRIADA","Abertura"],["FL_PRIMEIRO_ACESSO","1º acesso"],["ativaC6","Movimento"],
+const ACOLS = [["safra","Safra"],["NOME_CLIENTE","Cliente"],["CD_CPF_CNPJ","CNPJ"],["DT_CONTA_CRIADA","Data de abertura da conta"],["TELEFONE_ATENDIMENTO","Telefone atendimento"],["FONTE_TELEFONE","Fonte do telefone"],["telC6","Telefone C6"],["prodTxt","Produtos liberados"],["SETOR","Setor"],["FL_PRIMEIRO_ACESSO","1º acesso"],["ativaC6","Movimento"],
   ["pix","Gatilho PIX"],["bol","Gatilho boleto"],["car","Gatilho cartão"],["pay","Gatilho C6 Pay"],["VL_CASH_IN","Cash in"],["spendJan","Spending"],["VL_EMISSAO_BOLETO","Boleto emitido"],["tpvJan","TPV"],["diasJan","Dias de janela"]];
 const VAL_R = new Set(["VL_CASH_IN","spendJan","VL_EMISSAO_BOLETO","tpvJan"]);
 function viewAnalitico(l){
@@ -776,10 +847,10 @@ function bindAnalitico(){
   document.querySelectorAll("#view th.sort").forEach(th => th.onclick = () => { const k = th.dataset.k; if (S.sortK === k) S.sortD *= -1; else { S.sortK = k; S.sortD = ["safra","NOME_CLIENTE","CD_CPF_CNPJ","TELEFONE_ATENDIMENTO","FONTE_TELEFONE","telC6","STATUS_CONTA","prodTxt","SETOR","diasJan"].includes(k) ? 1 : -1; } refresh(); });
   const bs = $("#busca"); if (bs){ bs.oninput = e => { S.busca = e.target.value; const pos = e.target.selectionStart; refresh(); const n = $("#busca"); if (n){ n.focus(); n.setSelectionRange(pos, pos); } }; }
   const bx = $("#btnAnXlsx"); if (bx) bx.onclick = () => {
-    const out = filtrados().map(r => ({ Safra:fSafra(r.safra), CNPJ:r.CD_CPF_CNPJ, Cliente:r.NOME_CLIENTE, "Sócio master":r.NOME_DO_MASTER, "Telefone atendimento":r.TELEFONE_ATENDIMENTO, "Fonte do telefone":fonteTxt(r.FONTE_TELEFONE), "Telefone C6":r.TELEFONE, "Telefone app":r.TELEFONE_APP, Origem:r.BASE_ORIGEM, "Status da conta":r.STATUS_CONTA, "Produtos liberados":r.prodTxt,
+    const out = filtrados().map(r => ({ Safra:fSafra(r.safra), CNPJ:r.CD_CPF_CNPJ, "Data de abertura da conta":fD(r.DT_CONTA_CRIADA), Cliente:r.NOME_CLIENTE, "Sócio master":r.NOME_DO_MASTER, "Telefone atendimento":r.TELEFONE_ATENDIMENTO, "Fonte do telefone":fonteTxt(r.FONTE_TELEFONE), "Telefone C6":r.TELEFONE, "Telefone app":r.TELEFONE_APP, Origem:r.BASE_ORIGEM, "Status da conta":r.STATUS_CONTA, "Produtos liberados":r.prodTxt,
       "Cartão de crédito liberado":r.prod.car ? "Sim" : "Não", "Boleto liberado":r.prod.bol ? "Sim" : "Não", "C6 Pay liberada":r.prod.pay ? "Sim" : "Não", "Limite da conta liberado":r.prod.lim ? "Sim" : "Não",
       "PIX (chave forte pendente)":r.pixPend ? "Sim" : "Não", "Limite do cartão":r.LIMITE_CARTAO || 0, "Limite da conta":r.LIMITE_CONTA || 0,
-      Setor:r.SETOR, CNAE:r.CNAE_FISCAL, "Descrição CNAE":r.NM_CNAE, Abertura:fD(r.DT_CONTA_CRIADA), "Primeiro acesso":r.FL_PRIMEIRO_ACESSO === 1 ? "Sim" : "Não", "Movimento (FL_ATIVA)":r.ativaC6 ? "Sim" : "Não",
+      Setor:r.SETOR, CNAE:r.CNAE_FISCAL, "Descrição CNAE":r.NM_CNAE, "Primeiro acesso":r.FL_PRIMEIRO_ACESSO === 1 ? "Sim" : "Não", "Movimento (FL_ATIVA)":r.ativaC6 ? "Sim" : "Não",
       "Cash In + PIX forte":r.g.pix ? fD(r.DT_G_PIX) : "", Boleto:r.g.bol ? fD(r.DT_G_BOLETO) : "", "Cartão":r.g.car ? fD(r.DT_G_CARTAO) : "", "TPV C6 Pay":r.g.pay ? fD(r.DT_G_C6PAY) : "",
       "Cash in":r.VL_CASH_IN || 0, "Spending crédito M0":r.spend0, "Spending crédito M1":r.spend1, "Boleto emitido":r.VL_EMISSAO_BOLETO || 0, "TPV M0":r.tpv0, "TPV M1":r.tpv1, "Janela até":fD(r.fim) }));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(out), "Analitico"); XLSX.writeFile(wb, "Ativacao_C6_CXPJ_" + S.dataBase + ".xlsx"); };
