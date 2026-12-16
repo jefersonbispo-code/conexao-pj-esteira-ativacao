@@ -385,6 +385,17 @@ header.top .toast{color:#BDBDBD}
 thead th.sorted,th.sorted,thead th:hover{color:var(--c6-yel)!important}
 thead th .arr{color:inherit}
 .filters{border-radius:16px;box-shadow:var(--shadow)}
+
+/* Analitico sem barra de rolagem: tabela cabe na largura da tela */
+.tscroll.an-wrap{overflow:visible!important;max-height:none!important}
+table.x.an{width:100%;table-layout:fixed;font-size:11px}
+table.x.an th,table.x.an td{padding:4px 4px}
+table.x.an th{white-space:normal;overflow-wrap:normal;word-break:normal}
+table.x.an td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.x.an td.name{white-space:normal;overflow-wrap:anywhere}
+table.x.an td.name{max-width:none;width:auto}
+table.x.an thead th{font-size:10.5px;line-height:1.15}
+table.x.an td.num{font-size:11px}
 </style>
 </head>
 <body>
@@ -561,6 +572,7 @@ function prep(r){
   /* produtos liberados (levantamento do agente, 12/11): so com a conta LIBERADA; as flags nao desligam quando a conta cai
      cartao de credito = LIMITE_CARTAO > 0 · boleto = FL_ELEGIBILIDADE_BOLETO = 1 · C6 Pay = ELEGIBILIDADE_C6PAY = 1 · limite da conta = LIMITE_CONTA > 0
      PIX nao tem coluna de liberacao: aparece como oportunidade quando a chave forte ainda nao foi cadastrada */
+  r.elBol = r.FL_ELEGIBILIDADE_BOLETO === 1 ? 1 : 0; r.elPay = r.ELEGIBILIDADE_C6PAY === 1 ? 1 : 0;
   r.prod = { car:r.lib && (r.LIMITE_CARTAO || 0) > 0, bol:r.lib && r.FL_ELEGIBILIDADE_BOLETO === 1, pay:r.lib && r.ELEGIBILIDADE_C6PAY === 1, lim:r.lib && (r.LIMITE_CONTA || 0) > 0 };
   r.pixPend = r.lib && r.CADASTRO_CHAVEPIXFORTE !== 1;
   r.nProd = PROD.filter(p => r.prod[p.k]).length;
@@ -827,8 +839,11 @@ function bindProdx(){
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(out), "Oportunidade"); XLSX.writeFile(wb, "Ativacao_interesse_" + sel.p.k + "_" + S.dataBase + ".xlsx"); };
 }
 /* ---------- analitico ---------- */
-const ACOLS = [["safra","Safra"],["NOME_CLIENTE","Cliente"],["CD_CPF_CNPJ","CNPJ"],["DT_CONTA_CRIADA","Data de abertura da conta"],["TELEFONE_ATENDIMENTO","Telefone atendimento"],["FONTE_TELEFONE","Fonte do telefone"],["telC6","Telefone C6"],["prodTxt","Produtos liberados"],["SETOR","Setor"],["FL_PRIMEIRO_ACESSO","1º acesso"],["ativaC6","Movimento"],
+const ACOLS = [["safra","Safra"],["NOME_CLIENTE","Cliente"],["CD_CPF_CNPJ","CNPJ"],["DT_CONTA_CRIADA","Data de abertura da conta"],["TELEFONE_ATENDIMENTO","Telefone atendimento"],["FONTE_TELEFONE","Fonte do telefone"],["telC6","Telefone C6"],["prodTxt","Produtos liberados"],["elBol","Elegível boleto"],["elPay","Elegível C6 Pay"],["SETOR","Setor"],["FL_PRIMEIRO_ACESSO","1º acesso"],["ativaC6","Movimento"],
   ["pix","Gatilho PIX"],["bol","Gatilho boleto"],["car","Gatilho cartão"],["pay","Gatilho C6 Pay"],["VL_CASH_IN","Cash in"],["spendJan","Spending"],["VL_EMISSAO_BOLETO","Boleto emitido"],["tpvJan","TPV"],["diasJan","Dias de janela"]];
+const AW = { safra:4.6, NOME_CLIENTE:10, CD_CPF_CNPJ:8.4, DT_CONTA_CRIADA:6.2, TELEFONE_ATENDIMENTO:6.8, FONTE_TELEFONE:5.4, telC6:6.8, prodTxt:7.6, elBol:4.4, elPay:4.4, SETOR:7, FL_PRIMEIRO_ACESSO:3.6, ativaC6:5.2,
+  pix:4, bol:4, car:4, pay:4.2, VL_CASH_IN:5.2, spendJan:5, VL_EMISSAO_BOLETO:5, tpvJan:4.6, diasJan:4.2 };
+const AWT = ACOLS.reduce((t, [k]) => t + (AW[k] || 4), 0);
 const VAL_R = new Set(["VL_CASH_IN","spendJan","VL_EMISSAO_BOLETO","tpvJan"]);
 function viewAnalitico(l){
   const b = S.busca.toLowerCase();
@@ -836,10 +851,10 @@ function viewAnalitico(l){
   const K = S.sortK, D = S.sortD, val = (r, k) => GAT.some(g => g.k === k) ? (r.g[k] ? 1 : 0) : k === "ativaC6" ? (r.ativaC6 ? 1 : 0) : r[k];
   l.sort((x, y) => { const a = val(x, K), c = val(y, K); return typeof a === "string" || typeof c === "string" ? D * String(a || "").localeCompare(String(c || "")) : D * ((a || 0) - (c || 0)); });
   const ck = v => v ? '<span style="color:#2E7D32;font-weight:700">✓</span>' : '<span style="color:var(--muted)">·</span>';
-  const cell = (r, k) => GAT.some(g => g.k === k) ? ck(r.g[k]) : k === "safra" ? esc(fSafra(r.safra)) : k === "ativaC6" ? ck(r.ativaC6) : k === "FL_PRIMEIRO_ACESSO" ? ck(r.FL_PRIMEIRO_ACESSO === 1)
+  const cell = (r, k) => GAT.some(g => g.k === k) ? ck(r.g[k]) : k === "safra" ? esc(fSafra(r.safra)) : k === "ativaC6" ? ck(r.ativaC6) : k === "FL_PRIMEIRO_ACESSO" ? ck(r.FL_PRIMEIRO_ACESSO === 1) : k === "elBol" || k === "elPay" ? ck(r[k] === 1)
     : k === "FONTE_TELEFONE" ? esc(fonteTxt(r.FONTE_TELEFONE)) : k === "DT_CONTA_CRIADA" ? fD(r.DT_CONTA_CRIADA) : VAL_R.has(k) ? fCel(r[k], "R") : k === "diasJan" ? (r.janAberta ? fInt(r.diasJan) : '<span style="color:var(--muted)">fechada</span>') : esc(r[k]);
-  return '<div class="card"><div class="bar-head"><div><h2 style="margin:0">Analítico por conta · ' + fInt(l.length) + ' contas</h2><p class="hint" style="margin:0">Clique no título da coluna para ordenar. Spending e TPV = mês da foto + mês anterior, quando dentro da janela. Produtos liberados: só com a conta liberada (cartão de crédito = limite do cartão; boleto e C6 Pay = elegibilidade do C6; limite da conta = limite > 0). Contas desativadas e bloqueadas não entram no painel.</p></div><div style="display:flex;gap:8px"><input type="search" id="busca" class="sel" placeholder="Buscar cliente, CNPJ ou sócio" value="' + esc(S.busca) + '"><button class="btn ghost" id="btnAnXlsx">Baixar Excel</button></div></div>'
-    + '<div class="tscroll tall"><table class="x"><thead><tr>' + ACOLS.map(([k, h]) => '<th class="sort' + (VAL_R.has(k) || k === "diasJan" ? ' num' : '') + '" data-k="' + k + '" style="cursor:pointer">' + h + (S.sortK === k ? (S.sortD > 0 ? " ▲" : " ▼") : "") + '</th>').join("") + '</tr></thead><tbody>'
+  return '<div class="card"><div class="bar-head"><div><h2 style="margin:0">Analítico por conta · ' + fInt(l.length) + ' contas</h2><p class="hint" style="margin:0">Clique no título da coluna para ordenar. Spending e TPV = mês da foto + mês anterior, quando dentro da janela. Produtos liberados: só com a conta liberada (cartão de crédito = limite do cartão; boleto e C6 Pay = elegibilidade do C6; limite da conta = limite > 0). Elegível boleto e Elegível C6 Pay = FL_ELEGIBILIDADE_BOLETO e ELEGIBILIDADE_C6PAY da Visão Cliente. Contas desativadas e bloqueadas não entram no painel.</p></div><div style="display:flex;gap:8px"><input type="search" id="busca" class="sel" placeholder="Buscar cliente, CNPJ ou sócio" value="' + esc(S.busca) + '"><button class="btn ghost" id="btnAnXlsx">Baixar Excel</button></div></div>'
+    + '<div class="tscroll an-wrap"><table class="x an"><colgroup>' + ACOLS.map(([k]) => '<col style="width:' + (100 * (AW[k] || 4) / AWT).toFixed(2) + '%">').join("") + '</colgroup><thead><tr>' + ACOLS.map(([k, h]) => '<th class="sort' + (VAL_R.has(k) || k === "diasJan" ? ' num' : '') + '" data-k="' + k + '" style="cursor:pointer">' + h + (S.sortK === k ? (S.sortD > 0 ? " ▲" : " ▼") : "") + '</th>').join("") + '</tr></thead><tbody>'
     + l.slice(0, 3000).map(r => '<tr>' + ACOLS.map(([k]) => '<td class="' + (k === "NOME_CLIENTE" || k === "SETOR" || k === "prodTxt" || k === "FONTE_TELEFONE" ? "name" : VAL_R.has(k) || k === "diasJan" ? "num" : "") + '">' + cell(r, k) + '</td>').join("") + '</tr>').join("") + '</tbody></table></div>'
     + (l.length > 3000 ? '<p class="hint">Mostrando 3.000 de ' + fInt(l.length) + ' contas; o Excel traz todas.</p>' : '') + '</div>';
 }
@@ -848,7 +863,7 @@ function bindAnalitico(){
   const bs = $("#busca"); if (bs){ bs.oninput = e => { S.busca = e.target.value; const pos = e.target.selectionStart; refresh(); const n = $("#busca"); if (n){ n.focus(); n.setSelectionRange(pos, pos); } }; }
   const bx = $("#btnAnXlsx"); if (bx) bx.onclick = () => {
     const out = filtrados().map(r => ({ Safra:fSafra(r.safra), CNPJ:r.CD_CPF_CNPJ, "Data de abertura da conta":fD(r.DT_CONTA_CRIADA), Cliente:r.NOME_CLIENTE, "Sócio master":r.NOME_DO_MASTER, "Telefone atendimento":r.TELEFONE_ATENDIMENTO, "Fonte do telefone":fonteTxt(r.FONTE_TELEFONE), "Telefone C6":r.TELEFONE, "Telefone app":r.TELEFONE_APP, Origem:r.BASE_ORIGEM, "Status da conta":r.STATUS_CONTA, "Produtos liberados":r.prodTxt,
-      "Cartão de crédito liberado":r.prod.car ? "Sim" : "Não", "Boleto liberado":r.prod.bol ? "Sim" : "Não", "C6 Pay liberada":r.prod.pay ? "Sim" : "Não", "Limite da conta liberado":r.prod.lim ? "Sim" : "Não",
+      "Cartão de crédito liberado":r.prod.car ? "Sim" : "Não", "Boleto liberado":r.prod.bol ? "Sim" : "Não", "C6 Pay liberada":r.prod.pay ? "Sim" : "Não", "Limite da conta liberado":r.prod.lim ? "Sim" : "Não", "Elegível boleto":r.elBol ? "Sim" : "Não", "Elegível C6 Pay":r.elPay ? "Sim" : "Não",
       "PIX (chave forte pendente)":r.pixPend ? "Sim" : "Não", "Limite do cartão":r.LIMITE_CARTAO || 0, "Limite da conta":r.LIMITE_CONTA || 0,
       Setor:r.SETOR, CNAE:r.CNAE_FISCAL, "Descrição CNAE":r.NM_CNAE, "Primeiro acesso":r.FL_PRIMEIRO_ACESSO === 1 ? "Sim" : "Não", "Movimento (FL_ATIVA)":r.ativaC6 ? "Sim" : "Não",
       "Cash In + PIX forte":r.g.pix ? fD(r.DT_G_PIX) : "", Boleto:r.g.bol ? fD(r.DT_G_BOLETO) : "", "Cartão":r.g.car ? fD(r.DT_G_CARTAO) : "", "TPV C6 Pay":r.g.pay ? fD(r.DT_G_C6PAY) : "",
